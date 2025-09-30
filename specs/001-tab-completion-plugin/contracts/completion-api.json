@@ -1,0 +1,318 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ZSH Tab Completion API",
+    "version": "1.0.0",
+    "description": "Internal API contract between Rust completion engine and ZSH wrapper"
+  },
+  "paths": {
+    "/complete": {
+      "post": {
+        "summary": "Generate completion suggestions",
+        "operationId": "complete",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completion suggestions generated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/navigate": {
+      "post": {
+        "summary": "Navigate through completion options",
+        "operationId": "navigate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NavigationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Navigation completed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/undo": {
+      "post": {
+        "summary": "Undo last completion action",
+        "operationId": "undo",
+        "responses": {
+          "200": {
+            "description": "Undo completed successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CompletionRequest": {
+        "type": "object",
+        "required": ["line", "cursor_position"],
+        "properties": {
+          "line": {
+            "type": "string",
+            "description": "Full command line text",
+            "maxLength": 8192
+          },
+          "cursor_position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Current cursor position in line"
+          },
+          "working_directory": {
+            "type": "string",
+            "description": "Current working directory path"
+          },
+          "environment": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Relevant environment variables"
+          }
+        }
+      },
+      "CompletionResponse": {
+        "type": "object",
+        "required": ["groups", "total_matches", "response_time_ms"],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompletionGroup"
+            },
+            "description": "Grouped completion items"
+          },
+          "common_prefix": {
+            "type": "string",
+            "description": "Shared prefix for all completions"
+          },
+          "status_message": {
+            "type": "string",
+            "description": "Status or informational message"
+          },
+          "total_matches": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Total number of completion items"
+          },
+          "response_time_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Processing time in milliseconds"
+          }
+        }
+      },
+      "CompletionGroup": {
+        "type": "object",
+        "required": ["header", "items"],
+        "properties": {
+          "header": {
+            "type": "string",
+            "description": "Group display name",
+            "maxLength": 50
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompletionItem"
+            },
+            "minItems": 1,
+            "maxItems": 1000
+          },
+          "max_display_lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 3,
+            "description": "Maximum lines to display for this group"
+          },
+          "sort_order": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Priority for group display ordering"
+          }
+        }
+      },
+      "CompletionItem": {
+        "type": "object",
+        "required": ["text", "match_type", "item_type"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Completion text to be inserted",
+            "maxLength": 1024,
+            "pattern": "^[^\\n]*$"
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional description for display",
+            "maxLength": 200,
+            "pattern": "^[^\\n]*$"
+          },
+          "match_type": {
+            "type": "string",
+            "enum": ["case_sensitive", "case_insensitive"],
+            "description": "Type of match for sorting priority"
+          },
+          "item_type": {
+            "type": "string",
+            "enum": ["file", "directory", "command", "option", "variable"],
+            "description": "Category of completion item"
+          },
+          "display_text": {
+            "type": "string",
+            "description": "Formatted text with highlighting",
+            "maxLength": 1024
+          }
+        }
+      },
+      "NavigationRequest": {
+        "type": "object",
+        "required": ["direction"],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": ["forward", "backward", "to_null", "to_prefix_removed"],
+            "description": "Navigation direction"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Session identifier for state management"
+          }
+        }
+      },
+      "NavigationResponse": {
+        "type": "object",
+        "required": ["selected_item", "updated_line"],
+        "properties": {
+          "selected_item": {
+            "oneOf": [
+              {"$ref": "#/components/schemas/CompletionItem"},
+              {"type": "null"}
+            ],
+            "description": "Currently selected completion item"
+          },
+          "updated_line": {
+            "type": "string",
+            "description": "Updated command line with selection"
+          },
+          "cursor_position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "New cursor position"
+          },
+          "display_update": {
+            "$ref": "#/components/schemas/DisplayUpdate",
+            "description": "Visual update information"
+          }
+        }
+      },
+      "UndoResponse": {
+        "type": "object",
+        "required": ["restored_line", "cursor_position"],
+        "properties": {
+          "restored_line": {
+            "type": "string",
+            "description": "Original command line before completion"
+          },
+          "cursor_position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Original cursor position"
+          }
+        }
+      },
+      "DisplayUpdate": {
+        "type": "object",
+        "properties": {
+          "highlighted_index": {
+            "type": "integer",
+            "description": "Index of highlighted item"
+          },
+          "visible_range": {
+            "type": "object",
+            "properties": {
+              "start": {"type": "integer"},
+              "end": {"type": "integer"}
+            },
+            "description": "Range of visible items for horizontal scrolling"
+          },
+          "scroll_needed": {
+            "type": "boolean",
+            "description": "Whether horizontal scrolling is needed"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "message"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": ["invalid_input", "processing_error", "timeout"],
+            "description": "Error type"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error message"
+          },
+          "details": {
+            "type": "object",
+            "description": "Additional error details"
+          }
+        }
+      }
+    }
+  }
+}

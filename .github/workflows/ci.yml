@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  workflow_call:
+    inputs:
+      upload-artifacts:
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    name: Test ZSH Plugin
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        rust-version: ['1.75', 'stable']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust-version }}
+          components: rustfmt, clippy
+
+      - name: Install ZSH
+        run: |
+          if [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y zsh shellcheck
+          elif [[ "${{ matrix.os }}" == "macos-latest" ]]; then
+            brew install shellcheck
+          fi
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Run Rust Tests
+        run: cargo test --all-features
+
+      - name: Run Clippy
+        run: cargo clippy -- -D warnings
+
+      - name: Check Formatting
+        run: cargo fmt -- --check
+
+      - name: Lint ZSH Scripts
+        run: find plugin/ -name "*.zsh" -exec shellcheck {} \;
+
+      - name: Build Release Binary
+        run: cargo build --release
+
+      - name: Test ZSH Integration
+        run: |
+          zsh -c "source plugin/zsh-tab-completer.plugin.zsh && echo 'Plugin loaded'"
+
+      - name: Upload Binary
+        if: inputs.upload-artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zsh-tab-completer-${{ matrix.os }}
+          path: target/release/zsh-tab-completer

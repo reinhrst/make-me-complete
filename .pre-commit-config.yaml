@@ -1,0 +1,44 @@
+repos:
+  - repo: local
+    hooks:
+      - id: rust-linting
+        name: Rust linting and formatting
+        entry: container
+        args:
+          - run
+          - --rm
+          - -v
+          - /Volumes/Work/completer:/workspace
+          - -w
+          - /workspace
+          - rust:1.75
+          - sh
+          - -c
+          - |
+            cargo fmt --check &&
+            cargo clippy -- -D warnings &&
+            cargo test
+        language: system
+        files: \.rs$
+        pass_filenames: false
+
+      - id: zsh-validation
+        name: ZSH script validation
+        entry: container
+        args:
+          - run
+          - --rm
+          - -v
+          - /Volumes/Work/completer:/workspace
+          - -w
+          - /workspace
+          - alpine:latest
+          - sh
+          - -c
+          - |
+            apk add --no-cache zsh shellcheck &&
+            find plugin/ -name "*.zsh" -exec shellcheck {} \; &&
+            find tests/ -name "*.sh" -exec shellcheck {} \;
+        language: system
+        files: \.(zsh|sh)$
+        pass_filenames: false

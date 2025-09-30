@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+
+jobs:
+  validate-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Plugin Version
+        run: |
+          TAG=${GITHUB_REF#refs/tags/}
+          VERSION=${TAG#v}
+
+          # Check if version exists in Cargo.toml
+          if ! grep -q "version = \"$VERSION\"" Cargo.toml; then
+            echo "Version mismatch: tag $TAG not found in Cargo.toml"
+            exit 1
+          fi
+
+          # Check if version exists in plugin file
+          if ! grep -q "VERSION=\"$VERSION\"" plugin/zsh-tab-completer.plugin.zsh; then
+            echo "Version mismatch: tag $TAG not found in plugin file"
+            exit 1
+          fi
+
+  test:
+    needs: [validate-version]
+    uses: ./.github/workflows/ci.yml
+    with:
+      upload-artifacts: true
+
+  release:
+    needs: [test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Release Binaries
+        run: |
+          cargo build --release
+          strip target/release/zsh-tab-completer
+
+      - name: Create Release Package
+        run: |
+          mkdir -p dist
+          cp target/release/zsh-tab-completer dist/
+          cp -r plugin/ dist/
+          cp README.md LICENSE dist/
+          tar -czf zsh-tab-completer-${GITHUB_REF#refs/tags/}.tar.gz -C dist .
+
+      - name: Generate Checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            zsh-tab-completer-*.tar.gz
+            dist/checksums.txt
+          generate_release_notes: true

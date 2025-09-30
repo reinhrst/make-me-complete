@@ -1,0 +1,97 @@
+#compdef zsh-tab-completer
+
+# ZSH completion function for the tab completer
+_zsh_tab_completer() {
+    local context curcontext="$curcontext" state line
+    typeset -A opt_args
+
+    # Check if binary is available
+    if ! command -v zsh-tab-completer &> /dev/null; then
+        # Fallback to default completion
+        _default
+        return
+    fi
+
+    # Get current completion context
+    local current_line="$BUFFER"
+    local cursor_pos="$CURSOR"
+
+    # Call Rust binary for completions
+    local completion_result
+    completion_result=$(zsh-tab-completer complete \
+        --line "$current_line" \
+        --cursor "$cursor_pos" \
+        --format json 2>/dev/null)
+
+    if [[ $? -eq 0 ]] && [[ -n "$completion_result" ]]; then
+        # Check if this is a fallback response
+        local is_fallback
+        is_fallback=$(echo "$completion_result" | grep -o '"fallback":true' 2>/dev/null)
+
+        if [[ -n "$is_fallback" ]]; then
+            # Fallback requested - use default ZSH completion
+            _default
+            return
+        fi
+
+        # Parse JSON response and add completions
+        # Enhanced parsing to handle structured completion response
+        local matches
+        matches=($(echo "$completion_result" | grep -o '"text":"[^"]*"' | sed 's/"text":"//g' | sed 's/"//g'))
+
+        if [[ ${#matches[@]} -gt 0 ]]; then
+            compadd -a matches
+        else
+            # Check if response indicates empty results vs error
+            local total_matches
+            total_matches=$(echo "$completion_result" | grep -o '"total_matches":[0-9]*' | sed 's/"total_matches"://')
+
+            if [[ "$total_matches" == "0" ]]; then
+                # Explicitly no matches found
+                _message "no matches found"
+            else
+                # Parsing issue or other error - fallback
+                _default
+            fi
+        fi
+    else
+        # Binary execution failed or returned empty - fallback to default completion
+        _default
+    fi
+}
+
+# Main completion function that replaces default tab completion
+_zsh_tab_completer_complete() {
+    # This is the function that gets bound to Tab completion
+    local original_buffer="$BUFFER"
+    local original_cursor="$CURSOR"
+
+    # Store original state for undo functionality
+    _ZSH_TAB_COMPLETER_ORIGINAL_BUFFER="$original_buffer"
+    _ZSH_TAB_COMPLETER_ORIGINAL_CURSOR="$original_cursor"
+
+    # Call our completion function
+    _zsh_tab_completer
+
+    # If buffer changed and it's a single completion, enable undo on next Shift+Tab
+    if [[ "$BUFFER" != "$original_buffer" ]]; then
+        _ZSH_TAB_COMPLETER_CAN_UNDO=1
+    fi
+}
+
+# Undo function for Shift+Tab
+_zsh_tab_completer_undo() {
+    if [[ -n "$_ZSH_TAB_COMPLETER_CAN_UNDO" ]] && [[ -n "$_ZSH_TAB_COMPLETER_ORIGINAL_BUFFER" ]]; then
+        BUFFER="$_ZSH_TAB_COMPLETER_ORIGINAL_BUFFER"
+        CURSOR="$_ZSH_TAB_COMPLETER_ORIGINAL_CURSOR"
+        unset _ZSH_TAB_COMPLETER_CAN_UNDO
+        unset _ZSH_TAB_COMPLETER_ORIGINAL_BUFFER
+        unset _ZSH_TAB_COMPLETER_ORIGINAL_CURSOR
+    else
+        # Fallback to default backward completion
+        zle backward-delete-char
+    fi
+}
+
+# Register the completion function
+compdef _zsh_tab_completer zsh-tab-completer
